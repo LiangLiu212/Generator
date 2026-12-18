@@ -82,7 +82,9 @@ bias                          double  yes        factor on the cross section of 
                                                  weighted (the weight is in the event record).
 pbar-at-rest-threshold        double  yes        energy in MeV below which an antiproton           200.
                                                  annihilates via overlap
-nbar-at-rest-threshold        double  yes        the same for an antineutron                       14.
+nbar-at-rest-threshold        double  yes        the same for an antineutron (an option of INCL++  14.
+                                                 from v6.34 on; an older INCL++ standalone has
+                                                 none and the key is not used)
 
 
 .............................................................................................................

@@ -80,13 +80,18 @@
 // INCL++
 #include "G4INCLConfigEnums.hh"
 
-// Pauli blockers (installed directly, see installPauliBlocker) and the Geant4 services
-// INCL++ uses (particle and ion tables, random engine, data sets)
+// Pauli blockers (installed directly, see installPauliBlocker)
 #include "G4INCLPauliStrictStandard.hh"
 #include "G4INCLPauliStandard.hh"
 #include "G4INCLPauliStrict.hh"
 #include "G4INCLPauliGlobal.hh"
 #include "G4INCLCDPP.hh"
+#ifdef __GENIE_INCL_STANDALONE_ENABLED__
+// INCL++ standalone has its own random generator, seeded from the GENIE seed (seedStandaloneRandom)
+#include <TRandom3.h>
+#else
+// The Geant4 services the INCL++ inside Geant4 uses (particle and ion tables, random engine,
+// data sets)
 #include "G4LeptonConstructor.hh"
 #include "G4MesonConstructor.hh"
 #include "G4BaryonConstructor.hh"
@@ -97,12 +102,29 @@
 #include "G4GenericIon.hh"
 #include "G4EnvironmentUtils.hh"   // G4FindDataDir
 #include "Randomize.hh"
+#endif
 
 
 using std::cout;
 using std::endl;
 
 using namespace genie;
+
+namespace {
+  // The antineutron at-rest threshold is an option of G4INCL::Config from INCL++ v6.34 on: the
+  // INCL++ of Geant4 11.5 has it, an older INCL++ standalone does not. These helpers set it and
+  // read it back where the Config in use has it, and do nothing otherwise.
+  template<class C> auto setNbarAtRestThreshold(C * config, double value, int)
+    -> decltype(config->setnbAtrestThreshold(value), void()) { config->setnbAtrestThreshold(value); }
+  template<class C> void setNbarAtRestThreshold(C *, double, long) {}
+  template<class C> auto nbarAtRestThreshold(const C * config, int)
+    -> decltype(config->getnbAtrestThreshold(), std::string()) {
+    std::ostringstream s;
+    s << config->getnbAtrestThreshold() << " MeV";
+    return s.str();
+  }
+  template<class C> std::string nbarAtRestThreshold(const C *, long) { return "not an option of this INCL++"; }
+}
 
 //____________________________________________________________________________
 INCLNucleus * INCLNucleus::fInstance = 0;
@@ -140,8 +162,10 @@ INCLNucleus * INCLNucleus::Instance()
 
 void INCLNucleus::configure(){
 
+#ifndef __GENIE_INCL_STANDALONE_ENABLED__
   // Particle tables, random numbers and data sets of Geant4, before INCL++ is initialised below
   this->initGeant4();
+#endif
 
   theConfig_->init();
   theConfig_->setINCLXXDataFilePath(INCLXXDataFilePath_);
@@ -167,7 +191,7 @@ void INCLNucleus::configure(){
   theConfig_->setMaxNumberMultipions(extra_.maxNumberMultipions);
   theConfig_->setDecayTimeThreshold(extra_.decayTimeThreshold);
   theConfig_->setAtrestThreshold(extra_.pbarAtRestThreshold);
-  theConfig_->setnbAtrestThreshold(extra_.nbarAtRestThreshold);
+  setNbarAtRestThreshold(theConfig_, extra_.nbarAtRestThreshold, 0);
   //theConfig_->setsrcPairConfig(true);
   // std::cout << "DEBUG: " << __FILE__ << ":" << __LINE__ << " clasuter algorithm: " <<  clusterAlgorithmString_ << "  " << clusterAlgorithmType_ << std::endl;
 
@@ -177,7 +201,13 @@ void INCLNucleus::configure(){
   //theConfig_->setLocalEnergyPiType(G4INCL::NeverLocalEnergy);
 
   // initialize INCL model
+#ifdef __GENIE_INCL_STANDALONE_ENABLED__
+  const bool newGenerator = !G4INCL::Random::isInitialized();
+#endif
   G4INCL::Random::initialize(theConfig_);
+#ifdef __GENIE_INCL_STANDALONE_ENABLED__
+  this->seedStandaloneRandom(newGenerator);
+#endif
   // Select the Pauli and CDPP blocking algorithms
   G4INCL::Pauli::initialize(theConfig_);
   this->installPauliBlocker();
@@ -204,6 +234,28 @@ void INCLNucleus::configure(){
 
 }
 
+#ifdef __GENIE_INCL_STANDALONE_ENABLED__
+//____________________________________________________________________________
+void INCLNucleus::seedStandaloneRandom(bool newGenerator){
+  // INCL++ standalone starts its generator (Ranecu) from the fixed seeds of G4INCL::Config
+  // (666, 777, 1234) in every job: G4INCL::Config has no seed setter. Seed it from the GENIE
+  // seed, once, when G4INCL::Random::initialize() has just created it (the Geant4 flavour does
+  // the equivalent in initGeant4()). Later calls of Random::initialize (from the G4INCL::INCL
+  // constructor, in hadron-nucleus mode) leave the generator alone. The seeds go through a
+  // TRandom3: neighbouring seeds given to Ranecu directly start with almost the same random
+  // number.
+  if(!newGenerator) return;
+  const long seed = RandomGen::Instance()->GetSeed();
+  TRandom3 scrambler(seed);
+  const int maxSeed = 2147482738;   // below the moduli of Ranecu and Ranecu3
+  G4INCL::Random::SeedVector inclSeeds;
+  for(int i = 0; i < 3; ++i) inclSeeds.push_back(1 + scrambler.Integer(maxSeed));
+  G4INCL::Random::setSeeds(inclSeeds);
+  LOG("INCLNucleus", pNOTICE)
+    << "INCL++ standalone: random generator seeded with " << inclSeeds[0] << ", " << inclSeeds[1]
+    << ", " << inclSeeds[2] << " (from the GENIE seed " << seed << ")";
+}
+#else
 //____________________________________________________________________________
 void INCLNucleus::initGeant4(){
   // The INCL++ inside Geant4 takes particle masses from Geant4's particle table, nuclear masses
@@ -238,6 +290,7 @@ void INCLNucleus::initGeant4(){
   LOG("INCLNucleus", pNOTICE)
     << "INCL++ from Geant4: particle tables constructed, Geant4 random engine seeded with the GENIE seed " << seed;
 }
+#endif
 //____________________________________________________________________________
 void INCLNucleus::setCascadeResult(const G4INCL::EventInfo & info, int remnantIndex, int minRemnantSize){
   cascadeResult_.info = info;
@@ -294,7 +347,7 @@ std::string INCLNucleus::settingsSummary() const {
     << ", decay-time-threshold = " << theConfig_->getDecayTimeThreshold() << " s"
     << ", bias = " << G4INCL::BinaryCollisionAvatar::getBias()
     << ", pbar-at-rest-threshold = " << theConfig_->getAtrestThreshold() << " MeV"
-    << ", nbar-at-rest-threshold = " << theConfig_->getnbAtrestThreshold() << " MeV";
+    << ", nbar-at-rest-threshold = " << nbarAtRestThreshold(theConfig_, 0);
   return s.str();
 }
 //____________________________________________________________________________

@@ -24,6 +24,11 @@ GEMINIXX-DataDir              string  yes        directory holding tbl/ and tl/ 
 .............................................................................................................
 The directories may contain ${NAME}: it is replaced by the environment variable NAME.
 INCLXX_DATA_DIR is set by thisinclxxdeex.sh of the INCLXXDeEx installation.
+
+In a build against INCL++ standalone (configure option enable-incl-standalone) the codes are the
+de-excitation libraries of INCL++ itself: only those INCL++ was built with can be chosen, and
+INCLXX_DATA_DIR is set by thisinclxx.sh of the INCL++ installation, whose share/ directory has
+the same de-excitation/ layout.
 -->
 
 <alg_conf>

@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 
@@ -24,6 +25,24 @@
 #include "G4INCLConfig.hh"
 #include "G4INCLEventInfo.hh"
 #include "G4INCLNucleus.hh"
+
+#ifdef __GENIE_INCL_STANDALONE_ENABLED__
+// INCL++ standalone: the interface classes of its own de-excitation codes. The INCL_DEEXCITATION_*
+// switches are those INCL++ was built with (inclxx-config --dflags).
+#include "G4INCLIDeExcitation.hh"
+#ifdef INCL_DEEXCITATION_ABLAXX
+#include "G4INCLAblaInterface.hh"
+#endif
+#ifdef INCL_DEEXCITATION_ABLA07
+#include "G4INCLAbla07Interface.hh"
+#endif
+#ifdef INCL_DEEXCITATION_GEMINIXX
+#include "G4INCLGEMINIXXInterface.hh"
+#endif
+#ifdef INCL_DEEXCITATION_SMM
+#include "G4INCLSMMInterface.hh"
+#endif
+#endif
 
 // GENIE
 #include "Framework/Conventions/GMode.h"
@@ -45,14 +64,14 @@ using namespace genie;
 //___________________________________________________________________________
 NuclearDeExciter::NuclearDeExciter() :
 EventRecordVisitorI("genie::NuclearDeExciter"),
-fModel(inclxxdeex::Model::None)
+fModel(kNoModel)
 {
 
 }
 //___________________________________________________________________________
 NuclearDeExciter::NuclearDeExciter(string config) :
 EventRecordVisitorI("genie::NuclearDeExciter", config),
-fModel(inclxxdeex::Model::None)
+fModel(kNoModel)
 {
 
 }
@@ -89,7 +108,7 @@ void NuclearDeExciter::ProcessEventRecord(GHepRecord * evrec) const
     const int first_product = cascade.info.nParticles;
     this->DeExcite(cascade.info);
     LOG("NuclearDeExciter", pINFO)
-      << inclxxdeex::modelName(fModel) << ": " << cascade.info.nParticles - first_product
+      << this->ModelName() << ": " << cascade.info.nParticles - first_product
       << " particle(s) from the de-excitation of the remnant at entry " << cascade.remnantIndex;
 
     if(hadron_mode) {
@@ -112,10 +131,58 @@ void NuclearDeExciter::ProcessEventRecord(GHepRecord * evrec) const
 //___________________________________________________________________________
 void NuclearDeExciter::DeExcite(G4INCL::EventInfo & info) const
 {
+#ifdef __GENIE_INCL_STANDALONE_ENABLED__
+  // INCL++ standalone: the interface classes of INCL++. They take the directories of their
+  // tables from the configuration of INCL++, as they take the target. INCLNucleus::configure()
+  // resets that configuration, whenever it runs, so the directories are given here.
+  // One object per event, as below.
+  G4INCL::Config * theConfig = INCLNucleus::Instance()->getConfig();
+  theConfig->setABLAXXDataFilePath(fABLAXXDataDir);
+  theConfig->setcABLA07DataFilePath(fABLA07DataDir);
+  theConfig->setGEMINIXXDataFilePath(fGEMINIXXDataDir);
+  std::unique_ptr<G4INCL::IDeExcitation> theDeExcitation;
+  switch(fModel){
+#ifdef INCL_DEEXCITATION_ABLAXX
+    case kDeExABLAXX:   theDeExcitation = std::make_unique<G4INCLAblaInterface>(theConfig);         break;
+#endif
+#ifdef INCL_DEEXCITATION_ABLA07
+    case kDeExABLA07:   theDeExcitation = std::make_unique<ABLA07CXX::Abla07Interface>(theConfig);  break;
+#endif
+#ifdef INCL_DEEXCITATION_GEMINIXX
+    case kDeExGEMINIXX: theDeExcitation = std::make_unique<G4INCLGEMINIXXInterface>(theConfig);     break;
+#endif
+#ifdef INCL_DEEXCITATION_SMM
+    case kDeExSMM:      theDeExcitation = std::make_unique<SMMCXX::SMMInterface>(theConfig);        break;
+#endif
+    default: break;
+  }
+  if(!theDeExcitation){
+    // LoadConfig() accepts only the codes this INCL++ was built with
+    LOG("NuclearDeExciter", pFATAL) << "No de-excitation code for the remnant of the INCL++ cascade";
+    exit(1);
+  }
+  theDeExcitation->deExcite(&info);
+#else
   // One object per event: the codes read the target from the configuration of INCL++ when
   // they are built.
   inclxxdeex::DeExcitation theDeExcitation(fModel, *INCLNucleus::Instance()->getConfig(), fSettings);
   theDeExcitation.deExcite(&info);
+#endif
+}
+//___________________________________________________________________________
+std::string NuclearDeExciter::ModelName(void) const
+{
+#ifdef __GENIE_INCL_STANDALONE_ENABLED__
+  switch(fModel){
+    case kDeExABLAXX:   return "ABLAXX";
+    case kDeExABLA07:   return "ABLA07";
+    case kDeExGEMINIXX: return "GEMINIXX";
+    case kDeExSMM:      return "SMM";
+    default:            return "None";
+  }
+#else
+  return inclxxdeex::modelName(fModel);
+#endif
 }
 //___________________________________________________________________________
 void NuclearDeExciter::AddProducts(GHepRecord * evrec, const G4INCL::EventInfo & theEventInfo,
@@ -251,6 +318,58 @@ void NuclearDeExciter::LoadConfig(void)
   // which code
   std::string name;
   this->GetParam("Model", name);
+#ifdef __GENIE_INCL_STANDALONE_ENABLED__
+  // INCL++ standalone: the codes INCL++ was built with
+  fModel = kNoModel;
+  bool known = true;
+  if(name == "ABLAXX")        {
+#ifdef INCL_DEEXCITATION_ABLAXX
+    fModel = kDeExABLAXX;
+#endif
+  }
+  else if(name == "ABLA07")   {
+#ifdef INCL_DEEXCITATION_ABLA07
+    fModel = kDeExABLA07;
+#endif
+  }
+  else if(name == "GEMINIXX") {
+#ifdef INCL_DEEXCITATION_GEMINIXX
+    fModel = kDeExGEMINIXX;
+#endif
+  }
+  else if(name == "SMM")      {
+#ifdef INCL_DEEXCITATION_SMM
+    fModel = kDeExSMM;
+#endif
+  }
+  else known = false;
+  if(!known){
+    LOG("NuclearDeExciter", pFATAL)
+      << "\"" << name << "\" is not a de-excitation code (Model). Allowed: ABLAXX, ABLA07, GEMINIXX, SMM."
+      << " To leave the remnant excited, take genie::NuclearDeExciter out of the event generation"
+      << " thread instead";
+    exit(1);
+  }
+  if(fModel == kNoModel){
+    LOG("NuclearDeExciter", pFATAL)
+      << "The de-excitation code " << name << " was not built into the INCL++ in use";
+    exit(1);
+  }
+
+  // where the tables are. Everything not set here keeps the default of INCL++ (ABLA++
+  // parameters, Fermi break-up limits).
+  std::string ablaxxpath, abla07path, geminixxpath;
+  this->GetParamDef("ABLAXX-DataDir",   ablaxxpath,   std::string(""));
+  this->GetParamDef("ABLA07-DataDir",   abla07path,   std::string(""));
+  this->GetParamDef("GEMINIXX-DataDir", geminixxpath, std::string(""));
+  fABLAXXDataDir   = utils::incl::ExpandEnvironmentPath(ablaxxpath);
+  fABLA07DataDir   = utils::incl::ExpandEnvironmentPath(abla07path);
+  fGEMINIXXDataDir = utils::incl::ExpandEnvironmentPath(geminixxpath);
+
+  LOG("NuclearDeExciter", pNOTICE)
+    << "De-excitation of the nuclear remnant with " << this->ModelName()
+    << ", a de-excitation code of INCL++ standalone";
+#else
   try {
     fModel = inclxxdeex::modelFromName(name);
   }
@@ -285,6 +404,7 @@ void NuclearDeExciter::LoadConfig(void)
     << "De-excitation of the nuclear remnant with " << inclxxdeex::modelName(fModel)
     << ", through INCLXXDeEx " << inclxxdeex::version()
     << " (INCL++ source: " << inclxxdeex::inclxxSourceId() << ")";
+#endif
 }
 //___________________________________________________________________________
 

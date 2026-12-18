@@ -12,6 +12,10 @@
           (ABLA++, ABLA07, GEMINI++, SMM, with Fermi break-up for light
           remnants); which one runs is chosen in the configuration.
 
+          In a build against INCL++ standalone (--enable-incl-standalone)
+          the same codes are the de-excitation libraries of INCL++ itself,
+          and there is no INCLXXDeEx external.
+
 \author   Liang Liu, (liangliu@fnal.gov)
 
 \created  December 2026
@@ -29,8 +33,12 @@
 
 #include "Framework/EventGen/EventRecordVisitorI.h"
 
+#include <string>
+
+#ifndef __GENIE_INCL_STANDALONE_ENABLED__
 // The de-excitation codes
 #include "INCLXXDeEx/DeExcitation.hh"
+#endif
 
 namespace G4INCL {
   struct EventInfo;
@@ -68,8 +76,24 @@ private:
 
   bool BaryonNumberConservation (GHepRecord * evrec) const;
 
+  /// Name of the code that runs, for the log
+  std::string ModelName (void) const;
+
+#ifdef __GENIE_INCL_STANDALONE_ENABLED__
+  // INCL++ standalone: the codes are those INCL++ was built with (the INCL_DEEXCITATION_*
+  // switches of inclxx-config), reached through the interface classes of INCL++.
+  enum Model_t { kDeExNone, kDeExABLAXX, kDeExABLA07, kDeExGEMINIXX, kDeExSMM };
+  static const Model_t kNoModel = kDeExNone;
+  Model_t     fModel;            ///< the code to run
+  std::string fABLAXXDataDir;    ///< where the tables are; everything else at the defaults of the codes
+  std::string fABLA07DataDir;
+  std::string fGEMINIXXDataDir;
+#else
+  typedef inclxxdeex::Model Model_t;
+  static constexpr Model_t kNoModel = inclxxdeex::Model::None;
   inclxxdeex::Model    fModel;     ///< the code to run
   inclxxdeex::Settings fSettings;  ///< where its tables are; everything else at the defaults of the codes
+#endif
 };
 
 }      // genie namespace

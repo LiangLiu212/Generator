@@ -128,6 +128,13 @@ if(@nret>0)
       { print GBLD   "#define __GENIE_INCL_ENABLED__\n"; }
 else  { print GBLD "//#define __GENIE_INCL_ENABLED__\n"; }
 
+# INCL++ built on its own (INCL++ standalone) in place of the INCL++ inside Geant4?
+#
+@nret = `grep 'GOPT_ENABLE_INCL_STANDALONE=YES' $GCONF_FILE`;
+if(@nret>0)
+      { print GBLD   "#define __GENIE_INCL_STANDALONE_ENABLED__\n"; }
+else  { print GBLD "//#define __GENIE_INCL_STANDALONE_ENABLED__\n"; }
+
 # Geant4 enabled?
 #
 @nret = `grep 'GOPT_ENABLE_GEANT4_INTERFACE=YES' $GCONF_FILE`;

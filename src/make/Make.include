@@ -177,6 +177,24 @@ INCLXXDEEX_LIBRARIES =
 INCLXXDEEX_INCLUDES  =
 
 ifeq ($(strip $(GOPT_ENABLE_INCL)),YES)
+ifeq ($(strip $(GOPT_ENABLE_INCL_STANDALONE)),YES)
+
+# INCL++ built on its own (--enable-incl-standalone). The headers must be compiled with the
+# switches INCL++ was built with (inclxx-config --dflags): they change the layout of
+# G4INCL::Config. The de-excitation codes (ABLA++, ABLA07, GEMINI++, SMM, Fermi break-up) are
+# libraries of INCL++ itself, so INCLXXDEEX_INCLUDES and INCLXXDEEX_LIBRARIES stay empty.
+INCL_INCLUDES  = -I$(GOPT_WITH_INCL_INC) -I$(GOPT_WITH_BOOST_INC)
+INCL_DFLAGS    = $(shell $(GOPT_WITH_INCL_LIB)/../bin/inclxx-config --dflags )
+INCL_LIBRARIES = -L$(GOPT_WITH_INCL_LIB)  $(shell $(GOPT_WITH_INCL_LIB)/../bin/inclxx-config --libs )
+
+# Boost: link each library only if it exists under GOPT_WITH_BOOST_LIB. Not every Boost ships
+# all of them: boost_system has been header-only since Boost 1.69 (conda-forge Boost 1.9x has no
+# libboost_system), and a Boost built without the timer component has no libboost_timer.
+BOOST_LIBRARIES = -L$(GOPT_WITH_BOOST_LIB) \
+  $(foreach l,program_options system date_time timer,$(if $(wildcard $(GOPT_WITH_BOOST_LIB)/libboost_$(l).*),-lboost_$(l),))
+INCL_LIBRARIES := $(BOOST_LIBRARIES) $(FORT_LIBRARIES) $(INCL_LIBRARIES)
+
+else
 
 # INCL++ is the one shipped inside Geant4. Its headers are Geant4's and must be compiled
 # exactly as Geant4 compiled them: none of the switches of an INCL++ built on its own
@@ -195,6 +213,7 @@ INCL_LIBRARIES := -Wl,--as-needed $(shell $(INCL_G4CONFIG) --libs-without-gui ) 
 INCLXXDEEX_INCLUDES  := $(shell $(GOPT_WITH_INCL_DEEX)/bin/inclxx-deex-config --cflags )
 INCLXXDEEX_LIBRARIES := $(shell $(GOPT_WITH_INCL_DEEX)/bin/inclxx-deex-config --libs )
 
+endif
 endif
 
 #-------------------------------------------------------------------

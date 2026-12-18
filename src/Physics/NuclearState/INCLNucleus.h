@@ -105,7 +105,8 @@ namespace genie {
       void setINCLXXDataFilePath(std::string str){ INCLXXDataFilePath_ = str; }
       // Geant4's Config has no setter for the Pauli type nor for the CDPP switch: install the
       // blockers asked for in the GENIE configuration directly (to be called after every
-      // G4INCL::Pauli::initialize).
+      // G4INCL::Pauli::initialize). INCL++ standalone is configured in the same way, so that
+      // both flavours of the build go through the same code.
       void installPauliBlocker();
       void setPotentialType(G4INCL::PotentialType type) { potentialType_ = type; }
       void setPauliType(G4INCL::PauliType type) { pauliType_ = type; }
@@ -174,7 +175,11 @@ namespace genie {
       ~INCLNucleus();
       void initialize(const Target * tgt);
       void initUniverseRadius(const int A, const int Z);
+#ifdef __GENIE_INCL_STANDALONE_ENABLED__
+      void seedStandaloneRandom(bool newGenerator);   // INCL++ standalone: seed its generator from the GENIE seed
+#else
       void initGeant4();   // particle tables and random numbers Geant4's INCL++ relies on
+#endif
       G4INCL::Particle* getNucleon(const int pdg);
       std::shared_ptr<G4INCL::Cluster> getNNCluster(const int pdg1, const int pdg2);
       static INCLNucleus *fInstance;
