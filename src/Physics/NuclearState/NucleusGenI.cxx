@@ -19,6 +19,9 @@
 //____________________________________________________________________________
 
 #include "Physics/NuclearState/NucleusGenI.h"
+#include "Framework/GHEP/GHepParticle.h"
+#include "Framework/GHEP/GHepRecord.h"
+#include "Framework/Interaction/Interaction.h"
 
 namespace genie {
 
@@ -42,6 +45,14 @@ namespace genie {
   void NucleusGenI::LoadConfig(void)
   {
 
+  }
+  //____________________________________________________________________________
+  void NucleusGenI::SetRecordHitNucleon(GHepRecord * event_rec, const Interaction & interaction, double Eb) const
+  {
+    GHepParticle * nucleon = event_rec->HitNucleon();
+    if(!nucleon) return;
+    nucleon->SetMomentum(interaction.InitState().Tgt().HitNucP4());
+    nucleon->SetRemovalEnergy(Eb);
   }
   //____________________________________________________________________________
 }

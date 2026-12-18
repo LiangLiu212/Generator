@@ -172,14 +172,22 @@ namespace G4INCL {
     TObjArrayIter piter(evrec);
     piter.Reset();   // rewind
     GHepParticle * p = nullptr;
+    // With the INCL nucleus as nuclear model (genie::NucleusGenINCL) the initial-state nucleon
+    // stays as the generator wrote it: the struck nucleon with E - V, the energy the vertex
+    // conserved (NucleusGenINCL::SetRecordHitNucleon). INCL never modifies it, and the on-shell
+    // rewrite below would replace it by the raw INCL ball nucleon. With a GENIE nuclear model
+    // (genie::NucleusGenHybridStruck) the entry is rewritten like the others, as before.
+    const bool keepHitNucleon = (genie::INCLNucleus::Instance()->getHybridModel() == genie::kNucmINCL);
     auto evr = eventRecord.begin();
     int idx =0;
     while ( (p = (GHepParticle *) piter.Next() ) ) {
-      TLorentzVector *p4 = p->P4();
-      p4->SetPx(evr->P3().getX() * MeV / GeV);
-      p4->SetPy(evr->P3().getY() * MeV / GeV);
-      p4->SetPz(evr->P3().getZ() * MeV / GeV);
-      p4->SetE(std::sqrt(evr->P3().mag2() + evr->Mass()*evr->Mass()) * MeV / GeV);
+      if(!(keepHitNucleon && p->Status() == genie::kIStNucleonTarget)){
+        TLorentzVector *p4 = p->P4();
+        p4->SetPx(evr->P3().getX() * MeV / GeV);
+        p4->SetPy(evr->P3().getY() * MeV / GeV);
+        p4->SetPz(evr->P3().getZ() * MeV / GeV);
+        p4->SetE(std::sqrt(evr->P3().mag2() + evr->Mass()*evr->Mass()) * MeV / GeV);
+      }
       tempFinalState.emplace_back(evr->ID(), evr->Pdg(), evr->FirstMother(), idx++, kUnknownType);
       evr++;
     }

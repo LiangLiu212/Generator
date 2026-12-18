@@ -27,6 +27,7 @@
 
 // ROOT
 #include "TVector3.h"
+#include "TLorentzVector.h"
 
 
 // INCL++
@@ -65,6 +66,17 @@ namespace genie {
       TVector3 getHitNucleonPosition();
       TVector3 getHitNucleonMomentum();
       double   getHitNucleonEnergy();
+      // struck nucleon the scattering is computed with [MeV]: INCL's
+      // local-energy frame (E - v_loc, momentum rescaled on-shell) when local
+      // energy is on, the nucleon as it is in the nucleus otherwise
+      TLorentzVector getHitNucleonP4();
+      // struck nucleon written to the event record [MeV]: INCL's global
+      // nucleon (ball momentum) with its energy outside the well, E - V --
+      // the quantity the cascade's energy balance conserves
+      TLorentzVector getHitNucleonRecordP4();
+      // local energy of the struck nucleon, or 0 when local-energy-BB = never
+      double vertexLocE();
+      bool useVertexLocalEnergy() const { return useVertexLocE_; }
       double   getHitNucleonMass();
       double   getMass();
       double   getRemovalEnergy();
@@ -217,6 +229,7 @@ namespace genie {
 
       G4INCL::LocalEnergyType localEnergyTypeBB_;
       G4INCL::LocalEnergyType localEnergyTypePi_;
+      bool useVertexLocE_ = true;   // vertex honours local-energy-BB (never -> off)
       std::string clusterAlgorithmString_;
       G4INCL::ClusterAlgorithmType clusterAlgorithmType_;
 

@@ -52,13 +52,13 @@ using namespace genie::utils;
 QELEventGeneratorINCL::QELEventGeneratorINCL() :
     KineGeneratorWithCache("genie::QELEventGeneratorINCL")
 {
-
+  fEb = 0.;
 }
 //___________________________________________________________________________
 QELEventGeneratorINCL::QELEventGeneratorINCL(string config) :
     KineGeneratorWithCache("genie::QELEventGeneratorINCL", config)
 {
-
+  fEb = 0.;
 }
 //___________________________________________________________________________
 QELEventGeneratorINCL::~QELEventGeneratorINCL()
@@ -278,12 +278,16 @@ void QELEventGeneratorINCL::ProcessEventRecord(GHepRecord * evrec) const
             evrec->AddParticle(interaction->RecoilNucleonPdg(), ist, evrec->HitNucleonPosition(),
               -1, -1, -1, interaction->KinePtr()->HadSystP4(), x4l);
 
-            // Store struck nucleon momentum and binding energy
+            // Store the struck nucleon (momentum + removal energy) in the
+            // record. The nucleus generator decides what is recorded: by
+            // default the nucleon of the scattering (HitNucP4) and its binding
+            // energy; for the INCL nucleus the scattering above used the
+            // local-energy-frame nucleon in HitNucP4, while the record holds
+            // the global nucleon with E - V
             TLorentzVector p4ptr = interaction->InitStatePtr()->TgtPtr()->HitNucP4();
             LOG("QELEvent",pNOTICE) << "pn: " << p4ptr.X() << ", "
               << p4ptr.Y() << ", " << p4ptr.Z() << ", " << p4ptr.E();
-            nucleon->SetMomentum(p4ptr);
-            nucleon->SetRemovalEnergy(fEb);
+            fNucleusGen->SetRecordHitNucleon(evrec, *interaction, fEb);
 
             // add a recoiled nucleus remnant
             this->AddTargetNucleusRemnant(evrec);

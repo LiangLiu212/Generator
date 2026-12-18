@@ -22,6 +22,8 @@
 #ifdef __GENIE_INCL_ENABLED__
 
 #include <cassert>
+#include <algorithm>
+#include <cmath>
 #include <sstream>
 #include <iostream>
 
@@ -173,6 +175,8 @@ void INCLNucleus::configure(){
   // (Geant4's Config has no setter for the Pauli type nor for CDPP: installPauliBlocker() below applies them)
   theConfig_->setLocalEnergyBBType(localEnergyTypeBB_);
   theConfig_->setLocalEnergyPiType(localEnergyTypePi_);
+  // the QE vertex is the first collision: local energy is on unless "never"
+  useVertexLocE_ = (localEnergyTypeBB_ != G4INCL::NeverLocalEnergy);
   theConfig_->setHadronizationTime(hadronizationTime_);
   theConfig_->setClusterAlgorithm(clusterAlgorithmType_);
   theConfig_->setPionPotential(extra_.pionPotential);
@@ -197,8 +201,6 @@ void INCLNucleus::configure(){
 
   // TODO:  finish the configuration options
   //theConfig_->setRPCorrelationCoefficient(1.0); // Using r-p correlation without fuzzy
-  //theConfig_->setLocalEnergyBBType(G4INCL::NeverLocalEnergy);
-  //theConfig_->setLocalEnergyPiType(G4INCL::NeverLocalEnergy);
 
   // initialize INCL model
 #ifdef __GENIE_INCL_STANDALONE_ENABLED__
@@ -485,27 +487,46 @@ TVector3 INCLNucleus::getHitNucleonPosition(){
   return v3;
 }
 
+double INCLNucleus::vertexLocE(){
+  if(!useVertexLocE_) return 0.;
+  return G4INCL::KinematicsUtils::getLocalEnergy(nucleus_, hitNucleon_);
+}
+
+TLorentzVector INCLNucleus::getHitNucleonP4(){
+  // The struck nucleon the scattering (cross section + lepton/nucleon
+  // kinematics) is computed with -- INCL's local-energy frame, as
+  // KinematicsUtils::transformToLocalEnergyFrame but without mutating the
+  // INCL particle:
+  //   E_loc = E - v_loc           (v_loc = 0 when local-energy-BB = never)
+  //   p_i   = sqrt(E_loc^2 - m^2) * p_hat    (on-shell)
+  // The potential is NOT subtracted here: as in INCL's InteractionAvatar the
+  // collision runs in the local frame while energy conservation, E - V of the
+  // global nucleon, is enforced afterwards (G4INCLGENIEAvatar rescales the
+  // products). The record carries getHitNucleonRecordP4().
+  const double m    = hitNucleon_->getMass();
+  const double E    = hitNucleon_->getEnergy();
+  const double Eloc = std::max(E - this->vertexLocE(), m);
+  const double pred = std::sqrt(std::max(Eloc*Eloc - m*m, 0.));
+  const G4INCL::ThreeVector p = hitNucleon_->getMomentum();
+  const double pmag = p.mag();
+  const G4INCL::ThreeVector pi = (pmag > 0.) ? p * (pred/pmag) : p;
+  return TLorentzVector(pi.getX(), pi.getY(), pi.getZ(), Eloc);
+}
+TLorentzVector INCLNucleus::getHitNucleonRecordP4(){
+  // The struck nucleon written to the event record: INCL's global nucleon
+  // (the resampled ball momentum) with its energy outside the well, E - V --
+  // the quantity the cascade conserves, so m - E_i = V - T_ball is the
+  // missing energy of the vertex (in [S, V] = [6.8, 45] MeV for C12)
+  const G4INCL::ThreeVector p = hitNucleon_->getMomentum();
+  const double Ei = hitNucleon_->getEnergy() - hitNucleon_->getPotentialEnergy();
+  return TLorentzVector(p.getX(), p.getY(), p.getZ(), Ei);
+}
+
 TVector3 INCLNucleus::getHitNucleonMomentum(){
-  // INCL initial state;
-  // we need to subtract the local energy from INCL nucleon before interaction
-  double localEnergy = G4INCL::KinematicsUtils::getLocalEnergy(nucleus_, hitNucleon_);
-  double oldEnergy = hitNucleon_->getEnergy();
-  // subtract the local energy
-  hitNucleon_->setEnergy(oldEnergy - localEnergy);
-  hitNucleon_->adjustMomentumFromEnergy();
-  TVector3 p3(999999.,999999.,999999.);
-  p3.SetXYZ(hitNucleon_->getMomentum().getX(),
-      hitNucleon_->getMomentum().getY(),
-      hitNucleon_->getMomentum().getZ());
-  // put it back to old energy
-  hitNucleon_->setEnergy(oldEnergy);
-  hitNucleon_->adjustMomentumFromEnergy();
-  return p3;
+  return this->getHitNucleonP4().Vect();
 }
 double INCLNucleus::getHitNucleonEnergy(){
-  double localEnergy = G4INCL::KinematicsUtils::getLocalEnergy(nucleus_, hitNucleon_);
-  double oldEnergy = hitNucleon_->getEnergy();
-  return (oldEnergy - localEnergy);
+  return this->getHitNucleonP4().E();
 }
 
 double INCLNucleus::getHitNucleonMass(){
@@ -533,18 +554,9 @@ G4INCL::StandardPropagationModel * INCLNucleus::getPropagationModel(){
 }
 
 double INCLNucleus::getRemovalEnergy(){
-  // FIXME: need to find the correct way for removal energy
-  //   double removal_energy = 0;
-  //   double nucleon_mass = hitNucleon_->getRealMass();
-  //   double mag = hitNucleon_->getMomentum().mag();
-  //   removal_energy = TMath::Sqrt(mag*mag + nucleon_mass*nucleon_mass) - hitNucleon_->getEnergy();
-  // return removal_energy;
-  //return hitNucleon_->getPotentialEnergy();
-  //return nucleus_->getPotential()->getSeparationEnergy(hitNucleon_->getType());
-  // FIXME: removal = potential - qvalue
-  double removal = hitNucleon_->getPotentialEnergy() - hitNucleon_->getEmissionQValueCorrection(nucleus_->getA(),nucleus_->getZ(),nucleus_->getS());
-  return removal;
-
+  // the missing energy of the recorded struck nucleon: m - (E - V) = V - T_ball
+  // (in [S, V] = [6.8, 45] MeV for C12)
+  return hitNucleon_->getMass() - this->getHitNucleonRecordP4().E();
 }
 
 void INCLNucleus::initUniverseRadius(const int A, const int Z){
@@ -649,8 +661,8 @@ G4INCL::Particle * INCLNucleus::getNucleon(const int pdg){
 bool INCLNucleus::isRPValid(double r, double p){
   (void)r;
   double theFermiMomentum = thePotential->getFermiMomentum(hitNucleon_->getType());
-  // local energy
-  double locE = G4INCL::KinematicsUtils::getLocalEnergy(nucleus_, hitNucleon_);
+  // local energy (0 when local-energy-BB = never)
+  double locE = this->vertexLocE();
 
   double theFermiEnergy = std::sqrt(theFermiMomentum*theFermiMomentum + hitNucleon_->getMass()*hitNucleon_->getMass());
   double MaxMomAtR = std::sqrt((theFermiEnergy - locE) *  (theFermiEnergy - locE) - hitNucleon_->getMass()*hitNucleon_->getMass());
@@ -685,27 +697,30 @@ TVector3 INCLNucleus::ResamplingVertex(const int pdg){
 }
 
 void INCLNucleus::ResamplingHitNucleon(){
-  // local energy
-  double locE = G4INCL::KinematicsUtils::getLocalEnergy(nucleus_, hitNucleon_);
-
-  int iteration_count = 0;
-  const double theFermiMomentum = thePotential->getFermiMomentum(hitNucleon_->getType());
-  while(true){
-    const G4INCL::ThreeVector momentumVector = G4INCL::Random::sphereVector(theFermiMomentum);
-    const double momentumAbs = momentumVector.mag();
-    hitNucleon_->setMomentum(momentumVector);
-    hitNucleon_->setUncorrelatedMomentum(momentumAbs);
-    hitNucleon_->adjustEnergyFromMomentum();
-    double KE = hitNucleon_->getEnergy() - hitNucleon_->getMass();
-    iteration_count++;
-    if(KE > locE){
-      break;
-    }
-    if(iteration_count > 10000){
-      LOG("INCLNucleus", pFATAL) << "Resamping the momentum of struck nucleon more than 10000 times!";
-      exit(1);
-    }
-  }
+  // Redraw the struck nucleon's momentum at its sampled radius r: uniform in
+  // the global p_F ball, restricted to |p| > p_min(r) = p_F * pFromR(r) -- the
+  // strict floor of INCL's r-p correlated ground state (a nucleon at radius r
+  // needs at least the momentum whose reflection radius reaches r). This is
+  // the distribution the former accept/reject loop (KE > T_loc(r) on the
+  // resampled state) converged to, drawn directly: |p|^3 uniform on
+  // [p_min^3, p_F^3] (i.e. p^2 dp on [p_min, p_F]) with an isotropic direction.
+  // The loop could exhaust its 10000 throws for r within ~0.05 fm of R_max
+  // (acceptance ~ 1 - (p_min/p_F)^3 -> 0) and exit(1) -- at ~1e-5 per event,
+  // seen 2026-09-04. The floor is applied in every local-energy mode; with
+  // local-energy-BB = never only the local-energy transform of the accepted
+  // momentum is off (vertexLocE() returns 0). The floor also guarantees
+  // E - T_loc >= m for getHitNucleonP4.
+  const G4INCL::ParticleType t = hitNucleon_->getType();
+  const double pF = thePotential->getFermiMomentum(t);
+  const double r  = hitNucleon_->getPosition().mag();
+  const double u  = std::min(1.0, std::max(0.0, theDensity->getMinPFromR(t, r)));
+  const double pmin3 = u*u*u * pF*pF*pF;
+  const double pmag  = std::cbrt(pmin3 + G4INCL::Random::shoot() * (pF*pF*pF - pmin3));
+  const G4INCL::ThreeVector momentumVector = G4INCL::Random::normVector(pmag);
+  hitNucleon_->setMomentum(momentumVector);
+  hitNucleon_->setUncorrelatedMomentum(pmag);
+  hitNucleon_->adjustEnergyFromMomentum();
+  nucleus_->updatePotentialEnergy(hitNucleon_);
 }
 /*
 void INCLNucleus::setHitParticle(const int pdg, TVector3 &posi){
