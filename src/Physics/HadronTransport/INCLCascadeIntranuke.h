@@ -58,6 +58,7 @@ namespace genie {
       mutable G4INCL::ThreeVector fMomentumTransfer;
       G4INCL::ParticleType PDG_to_INCLType(int pdg) const;
       const EventRecordVisitorI * fResonanceDecayer;
+      bool fRequireDeExcitation;   ///< a remnant left excited (no NuclearDeExciter step) stops the job
 
 
       // INCL can handle delta resonances, but it can't

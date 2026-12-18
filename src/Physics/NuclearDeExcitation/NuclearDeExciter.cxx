@@ -347,7 +347,7 @@ void NuclearDeExciter::LoadConfig(void)
     LOG("NuclearDeExciter", pFATAL)
       << "\"" << name << "\" is not a de-excitation code (Model). Allowed: ABLAXX, ABLA07, GEMINIXX, SMM."
       << " To leave the remnant excited, take genie::NuclearDeExciter out of the event generation"
-      << " thread instead";
+      << " thread instead and set RequireDeExcitation to false in INCLCascadeIntranuke.xml";
     exit(1);
   }
   if(fModel == kNoModel){
@@ -380,7 +380,8 @@ void NuclearDeExciter::LoadConfig(void)
   if(fModel == inclxxdeex::Model::None){
     LOG("NuclearDeExciter", pFATAL)
       << "No de-excitation code is set (Model = " << name << "). To leave the remnant excited,"
-      << " take genie::NuclearDeExciter out of the event generation thread instead";
+      << " take genie::NuclearDeExciter out of the event generation thread instead"
+      << " and set RequireDeExcitation to false in INCLCascadeIntranuke.xml";
     exit(1);
   }
   if(!inclxxdeex::isAvailable(fModel)){

@@ -8,10 +8,16 @@ Configurable Parameters:
 Name                          Type    Optional   Comment                                           Default
 .............................................................................................................
 Decayer          alg      No
+RequireDeExcitation  bool Yes        the cascade leaves an excited remnant for the next step   true
+                                     of the event, genie::NuclearDeExciter. true: stop the job
+                                     when a remnant was left excited, i.e. when that step is
+                                     missing from the event generation thread. false: only
+                                     warn (once) and leave the remnants excited.
 -->
 
 <alg_conf>
   <param_set name="Default">
      <param type="alg" name="Decayer">             genie::UnstableParticleDecayer/BeforeHadronTransport  </param>
+     <param type="bool" name="RequireDeExcitation"> true </param>
   </param_set>
 </alg_conf>

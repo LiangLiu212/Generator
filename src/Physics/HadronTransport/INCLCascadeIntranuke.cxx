@@ -97,6 +97,11 @@ void INCLCascadeIntranuke::LoadConfig(void)
   fResonanceDecayer = dynamic_cast<const EventRecordVisitorI *> (this->SubAlg("Decayer"));
   assert(fResonanceDecayer);
 
+  // The remnant the cascade leaves is de-excited by the next step, genie::NuclearDeExciter.
+  // A thread without that step (one written for the interface of before 2026-12, where the
+  // cascade module de-excited the remnant itself) leaves every remnant excited.
+  this->GetParamDef("RequireDeExcitation", fRequireDeExcitation, true);
+
   INCLNucleus *incl_nucleus = INCLNucleus::Instance();
   theConfig = incl_nucleus->getConfig();
   // if the inclxx data file path is not setup, then initialize the genie::NucleusGenINCL
@@ -197,6 +202,17 @@ void INCLCascadeIntranuke::ProcessEventRecord(GHepRecord * evrec)  const {
   // and clears the result. One that is still there was never used.
   INCLNucleus * handover = INCLNucleus::Instance();
   if(handover->hasCascadeResult()){
+    if(fRequireDeExcitation){
+      const char * msg = "The nuclear remnant of the previous event was left excited: no genie::NuclearDeExciter"
+        " step followed the INCL++ cascade. Put genie::NuclearDeExciter/Default right after"
+        " genie::HadronTransporter in the event generation thread (EventGenerator.xml of the tune)."
+        " To leave the remnants excited on purpose, set RequireDeExcitation to false in"
+        " INCLCascadeIntranuke.xml.";
+      LOG("INCLCascadeIntranuke", pFATAL) << msg;
+      std::cerr << "genie::INCLCascadeIntranuke: " << msg << std::endl;   // the log may be lost at exit
+      gAbortingInErr = true;
+      exit(1);
+    }
     static bool warned = false;
     if(!warned){
       LOG("INCLCascadeIntranuke", pWARN)

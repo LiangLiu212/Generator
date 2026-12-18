@@ -25,6 +25,7 @@
 #include <cctype>
 #include <cerrno>
 #include <cstdlib>
+#include <iostream>
 
 #include <TLorentzVector.h>
 #include <TVector3.h>
@@ -458,6 +459,33 @@ void NucleusGenINCL::Configure(string config)
 //____________________________________________________________________________
 void NucleusGenINCL::LoadConfig(void)
 {
+
+  // Keys this algorithm read before 2026-12 and no longer reads. A configuration that still
+  // carries one (a tune-local copy of NucleusGenINCL.xml made for the older interface) would
+  // lose that setting without notice: stop instead, and say where the setting is now.
+  {
+    const char * retired[][2] = {
+      { "inclxx-fermi-momentum",      "fermi-momentum (constant, constant-light, mass-dependent or a value in MeV/c; a value <= 0 is now \"constant\")" },
+      { "inclxx-separation-energies", "separation-energies (INCL, real, real-light)" },
+      { "inclxx-de-excitation",       "Model of genie::NuclearDeExciter (NuclearDeExciter.xml)" },
+      { "inclxx-ablaxx-dir",          "ABLAXX-DataDir of genie::NuclearDeExciter (NuclearDeExciter.xml)" },
+      { "inclxx-abla07-dir",          "ABLA07-DataDir of genie::NuclearDeExciter (NuclearDeExciter.xml)" },
+      { "inclxx-geminixx-dir",        "GEMINIXX-DataDir of genie::NuclearDeExciter (NuclearDeExciter.xml)" }
+    };
+    bool stale = false;
+    for(const auto & key : retired){
+      if(!this->GetConfig().Exists(key[0])) continue;
+      LOG("NucleusGenINCL", pFATAL) << "NucleusGenINCL.xml (" << this->Id().Config() << "): the key \""
+        << key[0] << "\" is no longer read. Use " << key[1] << " and remove it.";
+      std::cerr << "NucleusGenINCL.xml (" << this->Id().Config() << "): the key \"" << key[0]
+        << "\" is no longer read. Use " << key[1] << " and remove it." << std::endl;
+      stale = true;
+    }
+    if(stale){
+      gAbortingInErr = true;
+      exit(1);
+    }
+  }
 
   // The de-excitation of the remnant the cascade leaves is a step of its own,
   // genie::NuclearDeExciter, with its own configuration.
